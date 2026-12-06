@@ -168,74 +168,74 @@ Credential metadata (ID, userName) is stored in `localStorage`. The key itself i
 ### Core — `@efficimo/cipher`
 
 ```ts
-function generateSalt(): Uint8Array
+function generateSalt(): Uint8Array;
 
 function deriveKey(
   password: string,
-  salt    : Uint8Array,
-  options ?: { iterations?: number; hash?: "SHA-256" | "SHA-512" }
-): Promise<CryptoKey>
+  salt: Uint8Array,
+  options?: { iterations?: number; hash?: "SHA-256" | "SHA-512" },
+): Promise<CryptoKey>;
 
 class AESVault implements Cipher<string, string> {
-  constructor(key: CryptoKey)
+  constructor(key: CryptoKey);
 
-  static generate(extractable?: boolean): Promise<AESVault>        // default: true
-  static import(base64: string, extractable?: boolean): Promise<AESVault>
-  static fromKey(key: CryptoKey): AESVault
+  static generate(extractable?: boolean): Promise<AESVault>; // default: true
+  static import(base64: string, extractable?: boolean): Promise<AESVault>;
+  static fromKey(key: CryptoKey): AESVault;
 
-  readonly isUnlocked: ObservableValue<boolean>
+  readonly isUnlocked: ObservableValue<boolean>;
 
-  lock(): void                                  // drops the key, emits false
-  export(): Promise<string>                     // base64 raw key (extractable keys only)
-  encrypt(data: string): Promise<string>        // base64: IV + ciphertext
-  decrypt(blob: string): Promise<string>
+  lock(): void; // drops the key, emits false
+  export(): Promise<string>; // base64 raw key (extractable keys only)
+  encrypt(data: string): Promise<string>; // base64: IV + ciphertext
+  decrypt(blob: string): Promise<string>;
 }
 
 class RSAKeyPair implements Cipher<string, string> {
-  static generate(): Promise<RSAKeyPair>                    // RSA-OAEP 2048, SHA-256
-  static fromPublicKey(jwk: JsonWebKey): Promise<RSAKeyPair>
+  static generate(): Promise<RSAKeyPair>; // RSA-OAEP 2048, SHA-256
+  static fromPublicKey(jwk: JsonWebKey): Promise<RSAKeyPair>;
 
-  readonly publicKey     : JsonWebKey
-  readonly hasPrivateKey : ObservableValue<boolean>
+  readonly publicKey: JsonWebKey;
+  readonly hasPrivateKey: ObservableValue<boolean>;
 
-  encrypt(data: string): Promise<string>        // ≤ 190 bytes
-  decrypt(blob: string): Promise<string>
+  encrypt(data: string): Promise<string>; // ≤ 190 bytes
+  decrypt(blob: string): Promise<string>;
 
-  wrapKey(vault: AESVault): Promise<string>
-  unwrapKey(wrapped: string): Promise<AESVault>
+  wrapKey(vault: AESVault): Promise<string>;
+  unwrapKey(wrapped: string): Promise<AESVault>;
 
-  lockPrivateKey(password: string): Promise<WrappedPrivateKey>
+  lockPrivateKey(password: string): Promise<WrappedPrivateKey>;
   unlockPrivateKey(
-    params      : WrappedPrivateKey,
-    password    : string,
-    extractable?: boolean                       // default: false
-  ): Promise<void>
+    params: WrappedPrivateKey,
+    password: string,
+    extractable?: boolean, // default: false
+  ): Promise<void>;
 }
 
 class FileCipher implements Cipher<string, string> {
-  static from(cipher: Cipher<string, string>): FileCipher
+  static from(cipher: Cipher<string, string>): FileCipher;
 
-  encrypt(content: string): Promise<string>
-  decrypt(blob: string): Promise<string>
+  encrypt(content: string): Promise<string>;
+  decrypt(blob: string): Promise<string>;
 }
 ```
 
 ### WebAuthn — `@efficimo/cipher/webauthn`
 
 ```ts
-function isBiometricSupported(): Promise<boolean>
+function isBiometricSupported(): Promise<boolean>;
 
 class BiometricAuth {
   register(options: {
-    userId      : string
-    userName    : string
-    displayName?: string
-    rpName     ?: string
-  }): Promise<CredentialInfo>
+    userId: string;
+    userName: string;
+    displayName?: string;
+    rpName?: string;
+  }): Promise<CredentialInfo>;
 
-  authenticate(credentialId: string): Promise<CryptoKey>
-  listCredentials(): CredentialInfo[]
-  removeCredential(credentialId: string): void
+  authenticate(credentialId: string): Promise<CryptoKey>;
+  listCredentials(): CredentialInfo[];
+  removeCredential(credentialId: string): void;
 }
 ```
 
@@ -243,26 +243,26 @@ class BiometricAuth {
 
 ```ts
 interface Cipher<TData = string, TPayload = string> {
-  encrypt(data: TData): Promise<TPayload>
-  decrypt(payload: TPayload): Promise<TData>
+  encrypt(data: TData): Promise<TPayload>;
+  decrypt(payload: TPayload): Promise<TData>;
 }
 
 interface WrappedPrivateKey {
-  salt      : string   // base64 — PBKDF2 salt
-  iv        : string   // base64 — AES-GCM initialisation vector
-  wrappedKey: string   // base64 — PKCS8 private key, wrapped
+  salt: string; // base64 — PBKDF2 salt
+  iv: string; // base64 — AES-GCM initialisation vector
+  wrappedKey: string; // base64 — PKCS8 private key, wrapped
 }
 
 interface KeyDerivationOptions {
-  iterations?: number                    // default: 600_000
-  hash      ?: "SHA-256" | "SHA-512"     // default: "SHA-256"
+  iterations?: number; // default: 600_000
+  hash?: "SHA-256" | "SHA-512"; // default: "SHA-256"
 }
 
 interface CredentialInfo {
-  id         : string  // credential ID (base64url)
-  userName   : string
-  displayName: string
-  createdAt  : number  // Unix timestamp
+  id: string; // credential ID (base64url)
+  userName: string;
+  displayName: string;
+  createdAt: number; // Unix timestamp
 }
 ```
 
@@ -274,6 +274,20 @@ interface CredentialInfo {
 - **Keys stay out of the public API:** vault keys live in a module-level `WeakMap`, never as a property — `lock()` deletes the entry.
 - **PRF salt is fixed per application:** the same eval salt ensures deterministic key derivation across sessions.
 - **Broadcasts / shared secrets:** this library handles single-recipient encryption. For group or broadcast scenarios, symmetric key distribution is the caller's responsibility.
+
+## Publish
+
+Released from GitHub Actions by pushing a tag `v<version>`: no npm token, with
+[provenance](https://docs.npmjs.com/generating-provenance-statements). `package.json` stays at
+`0.0.0`; the workflow takes the version from the tag, lints, type-checks, tests, builds, checks
+that the built package imports in ESM and CommonJS, then publishes.
+
+```bash
+git tag -s v0.1.1 -m "v0.1.1" && git push origin v0.1.1
+```
+
+The package must have this repository's `publish.yml` workflow declared as its **Trusted
+Publisher** on npmjs.com (package settings → Trusted publishing).
 
 ## License
 
