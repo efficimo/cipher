@@ -195,10 +195,16 @@ const { privateKey } = await deviceKey.get(); // generated once, then read back
 In Node.js, `FileKeyStore` (from `@efficimo/cipher/key-store/file`) writes the key to a file through a `KeyCodec`. A file cannot hold a `CryptoKey`, so the key must be generated **extractable** — `encode()` rejects any other — and `jwkKeyCodec()` / `jwkKeyPairCodec()` export it as JWK, then import it back with the private key non-extractable: the key in memory cannot be exported, but the file holds it. The file is created with mode `0600` (its directory with `0700`); wrap the codec in `encryptedKeyCodec()` to encrypt it at rest. A corrupt file makes `read()` reject: the store never replaces a key it cannot read.
 
 ```ts
-import { AESVault, PersistentKey, encryptedKeyCodec, jwkKeyPairCodec } from "@efficimo/cipher";
+import {
+  AESVault,
+  type EcdsaKeyAlgorithm,
+  PersistentKey,
+  encryptedKeyCodec,
+  jwkKeyPairCodec,
+} from "@efficimo/cipher";
 import { FileKeyStore } from "@efficimo/cipher/key-store/file";
 
-const ECDSA_P256: EcKeyImportParams = { name: "ECDSA", namedCurve: "P-256" };
+const ECDSA_P256: EcdsaKeyAlgorithm = { name: "ECDSA", namedCurve: "P-256" };
 
 // base64 raw AES-256 key, created once with `await (await AESVault.generate()).export()`
 const keyEncryptionVault = await AESVault.import(process.env.KEY_ENCRYPTION_KEY ?? "", false);
@@ -322,7 +328,7 @@ class FileKeyStore<StoredKey> implements KeyStore<StoredKey> {
 }
 
 function jwkKeyCodec(algorithm: KeyImportAlgorithm): KeyCodec<CryptoKey>; // decodes non-extractable
-function jwkKeyPairCodec(algorithm: KeyImportAlgorithm): KeyCodec<CryptoKeyPair>; // private key non-extractable
+function jwkKeyPairCodec(algorithm: KeyPairAlgorithm): KeyCodec<CryptoKeyPair>; // private key non-extractable
 function encryptedKeyCodec<StoredKey>(
   codec: KeyCodec<StoredKey>,
   cipher: Cipher<string, string>,
@@ -358,12 +364,20 @@ interface KeyCodec<StoredKey> {
   decode(encoded: string): Promise<StoredKey>;
 }
 
-type KeyImportAlgorithm =
-  | RsaHashedImportParams
-  | EcKeyImportParams
-  | HmacImportParams
-  | AesKeyAlgorithm
-  | AlgorithmIdentifier;
+type HashName = "SHA-256" | "SHA-384" | "SHA-512";
+
+type EcdsaKeyAlgorithm = { name: "ECDSA"; namedCurve: "P-256" | "P-384" | "P-521" };
+type RsaKeyAlgorithm = { name: "RSA-PSS" | "RSASSA-PKCS1-v1_5" | "RSA-OAEP"; hash: HashName };
+type Ed25519KeyAlgorithm = { name: "Ed25519" };
+
+// ECDH and X25519 are left out: their public key declares no usage
+type KeyPairAlgorithm = EcdsaKeyAlgorithm | RsaKeyAlgorithm | Ed25519KeyAlgorithm;
+
+type SecretKeyAlgorithm =
+  | { name: "HMAC"; hash: HashName; length?: number }
+  | { name: "AES-GCM" | "AES-CBC" | "AES-CTR" | "AES-KW" };
+
+type KeyImportAlgorithm = KeyPairAlgorithm | SecretKeyAlgorithm;
 
 interface CredentialInfo {
   id: string; // credential ID (base64url)

@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FileKeyStore } from "../FileKeyStore.ts";
-import { jwkKeyPairCodec } from "../keyCodecs.ts";
+import { type EcdsaKeyAlgorithm, jwkKeyPairCodec } from "../keyCodecs.ts";
 import { getOrCreatePersistentKey } from "../PersistentKey.ts";
 import type { KeyCodec } from "../types.ts";
 
-const ECDSA_P256: EcKeyImportParams = { name: "ECDSA", namedCurve: "P-256" };
+const ECDSA_P256: EcdsaKeyAlgorithm = { name: "ECDSA", namedCurve: "P-256" };
 
 const textCodec: KeyCodec<string> = {
   encode: async (key) => key,

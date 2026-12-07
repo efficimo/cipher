@@ -1,11 +1,22 @@
 import type { Cipher, KeyCodec } from "./types.ts";
 
-export type KeyImportAlgorithm =
-  | RsaHashedImportParams
-  | EcKeyImportParams
-  | HmacImportParams
-  | AesKeyAlgorithm
-  | AlgorithmIdentifier;
+type HashName = "SHA-256" | "SHA-384" | "SHA-512";
+
+export type EcdsaKeyAlgorithm = { name: "ECDSA"; namedCurve: "P-256" | "P-384" | "P-521" };
+export type RsaKeyAlgorithm = {
+  name: "RSA-PSS" | "RSASSA-PKCS1-v1_5" | "RSA-OAEP";
+  hash: HashName;
+};
+export type Ed25519KeyAlgorithm = { name: "Ed25519" };
+
+/** ECDH and X25519 are left out: their public key declares no usage, which importStoredKey refuses. */
+export type KeyPairAlgorithm = EcdsaKeyAlgorithm | RsaKeyAlgorithm | Ed25519KeyAlgorithm;
+
+export type SecretKeyAlgorithm =
+  | { name: "HMAC"; hash: HashName; length?: number }
+  | { name: "AES-GCM" | "AES-CBC" | "AES-CTR" | "AES-KW" };
+
+export type KeyImportAlgorithm = KeyPairAlgorithm | SecretKeyAlgorithm;
 
 function isJsonWebKey(value: unknown): value is JsonWebKey {
   return typeof value === "object" && value !== null && "kty" in value;
@@ -49,7 +60,7 @@ export function jwkKeyCodec(algorithm: KeyImportAlgorithm): KeyCodec<CryptoKey> 
 }
 
 /** Encodes a key pair whose private key is extractable; decoding gives the private key back non-extractable. */
-export function jwkKeyPairCodec(algorithm: KeyImportAlgorithm): KeyCodec<CryptoKeyPair> {
+export function jwkKeyPairCodec(algorithm: KeyPairAlgorithm): KeyCodec<CryptoKeyPair> {
   return {
     async encode({ privateKey, publicKey }) {
       return JSON.stringify({
