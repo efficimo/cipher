@@ -4,7 +4,12 @@
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const entries = ["@efficimo/cipher", "@efficimo/cipher/webauthn"];
+const entries = [
+  "@efficimo/cipher",
+  "@efficimo/cipher/webauthn",
+  "@efficimo/cipher/key-store/indexeddb",
+  "@efficimo/cipher/key-store/file",
+];
 
 for (const entry of entries) {
   const esm = await import(entry);

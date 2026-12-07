@@ -4,7 +4,7 @@
 [![license](https://img.shields.io/npm/l/@efficimo/cipher)](./LICENSE)
 [![types](https://img.shields.io/npm/types/@efficimo/cipher)](https://www.npmjs.com/package/@efficimo/cipher)
 
-Cryptographic primitives for the browser and Node.js — AES-256-GCM vaults, RSA-OAEP key wrapping, PBKDF2 key derivation and WebAuthn PRF, with an observable lock state.
+Cryptographic primitives for the browser and Node.js — AES-256-GCM vaults, RSA-OAEP key wrapping, PBKDF2 key derivation, WebAuthn PRF and persistent keys, with an observable lock state.
 
 Built on the [Web Crypto API](https://developer.mozilla.org/en-US/docs/Web/API/Web_Crypto_API). No external crypto dependencies.
 
@@ -13,6 +13,8 @@ Built on the [Web Crypto API](https://developer.mozilla.org/en-US/docs/Web/API/W
 ```bash
 npm install @efficimo/cipher
 ```
+
+Requires Node.js 20 or later, or a browser with the Web Crypto API.
 
 `@efficimo/observable` is a peer dependency — `AESVault` and `RSAKeyPair` expose their state through it:
 
@@ -39,7 +41,7 @@ const blob = await vault.encrypt("top secret"); // base64: IV followed by cipher
 await vault.decrypt(blob); // "top secret"
 
 vault.lock(); // → subscriber fires with false
-await vault.encrypt("anything"); // throws: AESVault is locked
+await vault.encrypt("anything"); // rejects: AESVault is locked
 ```
 
 `lock()` is one-way: it drops the key, it does not stash it away. To work with the vault again, build a new one from the key material — `AESVault.import()`, `AESVault.fromKey()` or `RSAKeyPair.unwrapKey()`.
@@ -69,7 +71,7 @@ The salt is not secret, but you need it to re-derive the same key — store it n
 const stored = { salt: btoa(String.fromCharCode(...salt)), blob };
 ```
 
-Keys returned by `deriveKey()` are non-extractable, so `export()` on such a vault rejects with `key is not extractable`. Use `AESVault.generate()` when the key has to leave the vault.
+Keys returned by `deriveKey()` are non-extractable, so `export()` on such a vault rejects with an `InvalidAccessError`. Use `AESVault.generate()` when the key has to leave the vault.
 
 ### Key rotation
 
@@ -139,7 +141,7 @@ const blob = await file.encrypt(JSON.stringify(doc));
 
 ### WebAuthn PRF — biometric key derivation
 
-Imported from `@efficimo/cipher/webauthn`. The same biometric on the same device always produces the same `CryptoKey` — without ever storing the key.
+Imported from `@efficimo/cipher/webauthn`. Authenticating with the same credential always produces the same `CryptoKey` — without ever storing the key. Registering a new credential gives a new key.
 
 ```ts
 import { AESVault } from "@efficimo/cipher";
@@ -159,9 +161,64 @@ if (await isBiometricSupported()) {
 }
 ```
 
-Credential metadata (ID, userName) is stored in `localStorage`. The key itself is never stored.
+Credential metadata (ID, user name, display name, creation date) is stored in `localStorage`. The key itself is never stored.
 
-> **Browser support (PRF extension):** Chrome 116+, Edge 116+, Safari 17.4+. Firefox is not supported. Always call `isBiometricSupported()` before showing a biometric option, and fall back to password-based `deriveKey()` otherwise.
+> **Browser support:** `isBiometricSupported()` relies on `PublicKeyCredential.getClientCapabilities()` (Chrome and Edge 133+, Firefox 135+, Safari 17.4+): it answers `true` only when the browser reports `extension:prf`, and `false` elsewhere. Whether PRF actually works also depends on the operating system and the authenticator. Always call `isBiometricSupported()` before showing a biometric option, and fall back to password-based `deriveKey()` otherwise.
+
+### Persistent keys — one key per device or per host, created once
+
+`PersistentKey` reads a key from a `KeyStore`, or generates it and stores it the first time. `get()` keeps the result, so the store is read once per `PersistentKey`. Concurrent writers — two tabs, two processes — always end up with the same key: the store's `createIfAbsent()` is atomic and returns the key already stored instead of overwriting it, so no lock is needed.
+
+In the browser, `IndexedDbKeyStore` (from `@efficimo/cipher/key-store/indexeddb`) stores the `CryptoKey` itself: it stays **non-extractable**, a script running in the page can use it but never read it.
+
+```ts
+import { PersistentKey } from "@efficimo/cipher";
+import { IndexedDbKeyStore } from "@efficimo/cipher/key-store/indexeddb";
+
+const isKeyPair = (value: unknown): value is CryptoKeyPair =>
+  typeof value === "object" &&
+  value !== null &&
+  "privateKey" in value &&
+  value.privateKey instanceof CryptoKey &&
+  "publicKey" in value &&
+  value.publicKey instanceof CryptoKey;
+
+const deviceKey = new PersistentKey(
+  new IndexedDbKeyStore({ databaseName: "my-app/device-key", isStoredKey: isKeyPair }),
+  () =>
+    crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign", "verify"]),
+);
+
+const { privateKey } = await deviceKey.get(); // generated once, then read back
+```
+
+In Node.js, `FileKeyStore` (from `@efficimo/cipher/key-store/file`) writes the key to a file through a `KeyCodec`. A file cannot hold a `CryptoKey`, so the key must be generated **extractable** — `encode()` rejects any other — and `jwkKeyCodec()` / `jwkKeyPairCodec()` export it as JWK, then import it back with the private key non-extractable: the key in memory cannot be exported, but the file holds it. The file is created with mode `0600` (its directory with `0700`); wrap the codec in `encryptedKeyCodec()` to encrypt it at rest. A corrupt file makes `read()` reject: the store never replaces a key it cannot read.
+
+```ts
+import {
+  AESVault,
+  type EcdsaKeyAlgorithm,
+  PersistentKey,
+  encryptedKeyCodec,
+  jwkKeyPairCodec,
+} from "@efficimo/cipher";
+import { FileKeyStore } from "@efficimo/cipher/key-store/file";
+
+const ECDSA_P256: EcdsaKeyAlgorithm = { name: "ECDSA", namedCurve: "P-256" };
+
+// base64 raw AES-256 key, created once with `await (await AESVault.generate()).export()`
+const keyEncryptionVault = await AESVault.import(process.env.KEY_ENCRYPTION_KEY ?? "", false);
+
+const hostKey = new PersistentKey(
+  new FileKeyStore({
+    path: "/var/lib/my-app/host.key",
+    codec: encryptedKeyCodec(jwkKeyPairCodec(ECDSA_P256), keyEncryptionVault),
+  }),
+  () => crypto.subtle.generateKey(ECDSA_P256, true, ["sign", "verify"]),
+);
+```
+
+`MemoryKeyStore` keeps the key for as long as the store object lives: for tests, or for server-side rendering where nothing must persist. Any other storage implements `KeyStore` — two methods, `read()` and `createIfAbsent()`.
 
 ## API
 
@@ -180,7 +237,7 @@ class AESVault implements Cipher<string, string> {
   constructor(key: CryptoKey);
 
   static generate(extractable?: boolean): Promise<AESVault>; // default: true
-  static import(base64: string, extractable?: boolean): Promise<AESVault>;
+  static import(base64: string, extractable?: boolean): Promise<AESVault>; // default: true
   static fromKey(key: CryptoKey): AESVault;
 
   readonly isUnlocked: ObservableValue<boolean>;
@@ -239,6 +296,45 @@ class BiometricAuth {
 }
 ```
 
+### Persistent keys — `@efficimo/cipher`, `@efficimo/cipher/key-store/*`
+
+```ts
+class PersistentKey<StoredKey> {
+  constructor(store: KeyStore<StoredKey>, generate: () => Promise<StoredKey>);
+  get(): Promise<StoredKey>; // memoised; a failure is retried on the next call
+}
+
+function getOrCreatePersistentKey<StoredKey>(
+  store: KeyStore<StoredKey>,
+  generate: () => Promise<StoredKey>,
+): Promise<StoredKey>;
+
+class MemoryKeyStore<StoredKey> implements KeyStore<StoredKey> {}
+
+// @efficimo/cipher/key-store/indexeddb — browser
+class IndexedDbKeyStore<StoredKey> implements KeyStore<StoredKey> {
+  constructor(options: {
+    databaseName: string;
+    objectStoreName?: string; // default: "keys" — added to an existing database by raising its version
+    entryName?: string; // default: "current"
+    isStoredKey: (storedValue: unknown) => storedValue is StoredKey; // an invalid entry is replaced
+    indexedDB?: IDBFactory; // default: globalThis.indexedDB
+  });
+}
+
+// @efficimo/cipher/key-store/file — Node.js
+class FileKeyStore<StoredKey> implements KeyStore<StoredKey> {
+  constructor(options: { path: string; codec: KeyCodec<StoredKey> }); // a corrupt file throws
+}
+
+function jwkKeyCodec(algorithm: KeyImportAlgorithm): KeyCodec<CryptoKey>; // decodes non-extractable
+function jwkKeyPairCodec(algorithm: KeyPairAlgorithm): KeyCodec<CryptoKeyPair>; // private key non-extractable
+function encryptedKeyCodec<StoredKey>(
+  codec: KeyCodec<StoredKey>,
+  cipher: Cipher<string, string>,
+): KeyCodec<StoredKey>;
+```
+
 ### Types
 
 ```ts
@@ -258,6 +354,31 @@ interface KeyDerivationOptions {
   hash?: "SHA-256" | "SHA-512"; // default: "SHA-256"
 }
 
+interface KeyStore<StoredKey> {
+  read(): Promise<StoredKey | null>;
+  createIfAbsent(candidate: StoredKey): Promise<StoredKey>; // never overwrites a stored key
+}
+
+interface KeyCodec<StoredKey> {
+  encode(key: StoredKey): Promise<string>;
+  decode(encoded: string): Promise<StoredKey>;
+}
+
+type HashName = "SHA-256" | "SHA-384" | "SHA-512";
+
+type EcdsaKeyAlgorithm = { name: "ECDSA"; namedCurve: "P-256" | "P-384" | "P-521" };
+type RsaKeyAlgorithm = { name: "RSA-PSS" | "RSASSA-PKCS1-v1_5" | "RSA-OAEP"; hash: HashName };
+type Ed25519KeyAlgorithm = { name: "Ed25519" };
+
+// ECDH and X25519 are left out: their public key declares no usage
+type KeyPairAlgorithm = EcdsaKeyAlgorithm | RsaKeyAlgorithm | Ed25519KeyAlgorithm;
+
+type SecretKeyAlgorithm =
+  | { name: "HMAC"; hash: HashName; length?: number }
+  | { name: "AES-GCM" | "AES-CBC" | "AES-CTR" | "AES-KW" };
+
+type KeyImportAlgorithm = KeyPairAlgorithm | SecretKeyAlgorithm;
+
 interface CredentialInfo {
   id: string; // credential ID (base64url)
   userName: string;
@@ -273,6 +394,7 @@ interface CredentialInfo {
 - **IV is never reused:** every `encrypt()` draws a fresh 96-bit IV from `crypto.getRandomValues()` and prefixes it to the ciphertext.
 - **Keys stay out of the public API:** vault keys live in a module-level `WeakMap`, never as a property — `lock()` deletes the entry.
 - **PRF salt is fixed per application:** the same eval salt ensures deterministic key derivation across sessions.
+- **Persistent keys on disk are weaker than in IndexedDB:** with the JWK codecs, the private key loaded by `FileKeyStore` cannot be exported, but anyone who can read the file has the key. Keep it at `0600`, or encrypt it with `encryptedKeyCodec()` and a key that does not live next to it.
 - **Broadcasts / shared secrets:** this library handles single-recipient encryption. For group or broadcast scenarios, symmetric key distribution is the caller's responsibility.
 
 ## Publish

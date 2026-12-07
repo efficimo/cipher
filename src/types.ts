@@ -14,6 +14,17 @@ export interface KeyDerivationOptions {
   hash?: "SHA-256" | "SHA-512"; // défaut : "SHA-256"
 }
 
+export interface KeyStore<StoredKey> {
+  read(): Promise<StoredKey | null>;
+  /** Resolves with the key already stored when another writer got there first, never overwrites it. */
+  createIfAbsent(candidate: StoredKey): Promise<StoredKey>;
+}
+
+export interface KeyCodec<StoredKey> {
+  encode(key: StoredKey): Promise<string>;
+  decode(encoded: string): Promise<StoredKey>;
+}
+
 export interface CredentialInfo {
   id: string; // credential ID (base64url)
   userName: string;

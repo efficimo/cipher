@@ -2,8 +2,11 @@ import type { CredentialInfo } from "./types.ts";
 
 const STORAGE_KEY = "@efficimo/cipher:credentials";
 
-// Fixed PRF eval salt — same salt + same biometric = same key (deterministic)
+// Fixed PRF eval salt — same salt + same credential = same key (deterministic)
 const PRF_EVAL_SALT = new TextEncoder().encode("@efficimo/cipher:prf:v1");
+
+// getClientCapabilities() names every extension "extension:" + its IANA identifier.
+const PRF_CAPABILITY = "extension:prf";
 
 interface PRFExtensionResults {
   prf?: { results?: { first?: ArrayBuffer } };
@@ -16,7 +19,7 @@ export async function isBiometricSupported(): Promise<boolean> {
       getClientCapabilities?: () => Promise<Record<string, unknown>>;
     };
     const capabilities = await ctor.getClientCapabilities?.();
-    return capabilities != null && "prf" in capabilities;
+    return capabilities?.[PRF_CAPABILITY] === true;
   } catch {
     return false;
   }
