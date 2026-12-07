@@ -315,7 +315,7 @@ class MemoryKeyStore<StoredKey> implements KeyStore<StoredKey> {}
 class IndexedDbKeyStore<StoredKey> implements KeyStore<StoredKey> {
   constructor(options: {
     databaseName: string;
-    objectStoreName?: string; // default: "keys"
+    objectStoreName?: string; // default: "keys" — added to an existing database by raising its version
     entryName?: string; // default: "current"
     isStoredKey: (storedValue: unknown) => storedValue is StoredKey; // an invalid entry is replaced
     indexedDB?: IDBFactory; // default: globalThis.indexedDB

@@ -8,7 +8,9 @@ export interface IndexedDbKeyStoreOptions<StoredKey> {
   indexedDB?: IDBFactory;
 }
 
-const DATABASE_VERSION = 1;
+function isVersionError(error: unknown): boolean {
+  return error instanceof Error && error.name === "VersionError";
+}
 
 function settleRequest<Result>(request: IDBRequest<Result>): Promise<Result> {
   return new Promise((resolve, reject) => {
@@ -79,11 +81,34 @@ export class IndexedDbKeyStore<StoredKey> implements KeyStore<StoredKey> {
     }
   }
 
-  #openDatabase(): Promise<IDBDatabase> {
+  async #openDatabase(): Promise<IDBDatabase> {
     const factory = this.#indexedDB ?? globalThis.indexedDB;
     if (factory === undefined) throw new Error("IndexedDB is not available in this environment");
-    const openRequest = factory.open(this.#databaseName, DATABASE_VERSION);
-    openRequest.onupgradeneeded = () => openRequest.result.createObjectStore(this.#objectStoreName);
+    let database = await this.#openDatabaseAtVersion(factory);
+    while (!database.objectStoreNames.contains(this.#objectStoreName)) {
+      const versionAddingObjectStore = database.version + 1;
+      database.close();
+      database = await this.#openDatabaseAtVersion(factory, versionAddingObjectStore).catch(
+        (error: unknown) => {
+          // Another tab raised the version first: reopen at its version and check again.
+          if (!isVersionError(error)) throw error;
+          return this.#openDatabaseAtVersion(factory);
+        },
+      );
+    }
+    return database;
+  }
+
+  #openDatabaseAtVersion(factory: IDBFactory, version?: number): Promise<IDBDatabase> {
+    const openRequest =
+      version === undefined
+        ? factory.open(this.#databaseName)
+        : factory.open(this.#databaseName, version);
+    openRequest.onupgradeneeded = () => {
+      if (!openRequest.result.objectStoreNames.contains(this.#objectStoreName)) {
+        openRequest.result.createObjectStore(this.#objectStoreName);
+      }
+    };
     return settleRequest(openRequest);
   }
 }
