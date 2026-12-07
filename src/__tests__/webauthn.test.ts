@@ -23,12 +23,30 @@ describe("isBiometricSupported", () => {
     globalThis.PublicKeyCredential = original;
   });
 
-  it("returns true when capabilities include prf", async () => {
+  it("returns true when capabilities include extension:prf", async () => {
+    const original = globalThis.PublicKeyCredential;
+    globalThis.PublicKeyCredential = {
+      getClientCapabilities: async () => ({ "extension:prf": true }),
+    } as unknown as typeof PublicKeyCredential;
+    expect(await isBiometricSupported()).toBe(true);
+    globalThis.PublicKeyCredential = original;
+  });
+
+  it("returns false when extension:prf is reported false", async () => {
+    const original = globalThis.PublicKeyCredential;
+    globalThis.PublicKeyCredential = {
+      getClientCapabilities: async () => ({ "extension:prf": false }),
+    } as unknown as typeof PublicKeyCredential;
+    expect(await isBiometricSupported()).toBe(false);
+    globalThis.PublicKeyCredential = original;
+  });
+
+  it("ignores a bare prf key, which no browser reports", async () => {
     const original = globalThis.PublicKeyCredential;
     globalThis.PublicKeyCredential = {
       getClientCapabilities: async () => ({ prf: true }),
     } as unknown as typeof PublicKeyCredential;
-    expect(await isBiometricSupported()).toBe(true);
+    expect(await isBiometricSupported()).toBe(false);
     globalThis.PublicKeyCredential = original;
   });
 
