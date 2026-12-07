@@ -1,7 +1,7 @@
 {
   "name": "@efficimo/cipher",
   "version": "0.0.0",
-  "description": "Cryptographic primitives — AES-256-GCM, PBKDF2, RSA-OAEP, WebAuthn PRF key derivation, observable vault",
+  "description": "Cryptographic primitives — AES-256-GCM, PBKDF2, RSA-OAEP, WebAuthn PRF key derivation, observable vault, persistent keys in IndexedDB or a file",
   "author": "efficimo",
   "license": "MIT",
   "keywords": [
@@ -12,7 +12,9 @@
     "prf",
     "cipher",
     "vault",
-    "typescript"
+    "typescript",
+    "indexeddb",
+    "key-store"
   ],
   "repository": {
     "type": "git",
@@ -23,7 +25,7 @@
   },
   "homepage": "https://github.com/efficimo/cipher#readme",
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "type": "commonjs",
   "sideEffects": false,
@@ -49,6 +51,26 @@
       "require": {
         "types": "./dist/cjs/webauthn.d.ts",
         "default": "./dist/cjs/webauthn.js"
+      }
+    },
+    "./key-store/indexeddb": {
+      "import": {
+        "types": "./dist/esm/IndexedDbKeyStore.d.ts",
+        "default": "./dist/esm/IndexedDbKeyStore.js"
+      },
+      "require": {
+        "types": "./dist/cjs/IndexedDbKeyStore.d.ts",
+        "default": "./dist/cjs/IndexedDbKeyStore.js"
+      }
+    },
+    "./key-store/file": {
+      "import": {
+        "types": "./dist/esm/FileKeyStore.d.ts",
+        "default": "./dist/esm/FileKeyStore.js"
+      },
+      "require": {
+        "types": "./dist/cjs/FileKeyStore.d.ts",
+        "default": "./dist/cjs/FileKeyStore.js"
       }
     }
   },
@@ -79,6 +101,7 @@
     "@biomejs/biome": "^2.6.10",
     "@efficimo/observable": "^0.7.0",
     "@types/node": "^26.6.11",
+    "fake-indexeddb": "6.2.9",
     "jsdom": "^31.0.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
